@@ -1,6 +1,5 @@
 package com.tripian.one
 
-import android.text.TextUtils
 import com.google.gson.Gson
 import com.tripian.one.api.users.TUsers
 import com.tripian.one.api.users.model.RefreshTokenResponse
@@ -10,7 +9,6 @@ import com.tripian.one.api.users.model.LightLoginRequest
 import com.tripian.one.network.TConfig
 import com.tripian.one.util.TLogger
 import com.tripian.one.util.exception.TokenFailException
-import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -33,6 +31,8 @@ object TokenManager {
     // Max ardışık hata sayısı
     private const val MAX_CONSECUTIVE_FAILURES = 2
 
+    private const val EXPIRY_MARGIN_SECONDS = 40
+
     // Concurrent request senkronizasyonu için Mutex
     private val refreshMutex = Mutex()
 
@@ -50,11 +50,7 @@ object TokenManager {
     var token: Token? = null
         get() {
             if (field == null) {
-                val infoJson = PreferencesOne.getString(PreferencesOne.Keys.USER_LOGIN)
-
-                if (!TextUtils.isEmpty(infoJson)) {
-                    token = gson.fromJson(infoJson, Token::class.java)
-                }
+                field = storedToken()
             }
 
             return field
@@ -63,9 +59,11 @@ object TokenManager {
             field = value
 
             if (value != null) {
+                val receivedAt = System.currentTimeMillis()
                 // Save to device
                 PreferencesOne.setString(PreferencesOne.Keys.USER_LOGIN, gson.toJson(value))
-                PreferencesOne.setLong(PreferencesOne.Keys.USER_LOGIN_TIME, System.currentTimeMillis())
+                PreferencesOne.setLong(PreferencesOne.Keys.USER_LOGIN_TIME, receivedAt)
+                loginTime = receivedAt
 
                 // This pref data used UserBasePresenter class for header
                 value.idToken?.let { PreferencesOne.setString(PreferencesOne.Keys.ACCESS_TOKEN, it) }
@@ -74,15 +72,15 @@ object TokenManager {
             } else {
                 PreferencesOne.deleteKey(PreferencesOne.Keys.USER_LOGIN)
                 PreferencesOne.deleteKey(PreferencesOne.Keys.USER_LOGIN_TIME)
+                loginTime = 0L
             }
         }
 
-    init {
+    /** Restores the persisted session without touching its stored login time. */
+    private fun storedToken(): Token? {
         val infoJson = PreferencesOne.getString(PreferencesOne.Keys.USER_LOGIN)
 
-        if (!infoJson.isNullOrEmpty()) {
-            token = gson.fromJson(infoJson, Token::class.java)
-        }
+        return if (infoJson.isNullOrEmpty()) null else gson.fromJson(infoJson, Token::class.java)
     }
 
     private fun isAccessTokenExpired(): Boolean {
@@ -95,7 +93,8 @@ object TokenManager {
             return true
         }
 
-        val isExpired = abs(token!!.expiresIn!! - ((System.currentTimeMillis() - loginTime) / 1000)) < 40
+        val elapsedSeconds = (System.currentTimeMillis() - loginTime) / 1000
+        val isExpired = elapsedSeconds >= token!!.expiresIn!! - EXPIRY_MARGIN_SECONDS
         TLogger.log("TokenManager.isRefreshTokenExpired isExpired: $isExpired")
         return isExpired
     }
