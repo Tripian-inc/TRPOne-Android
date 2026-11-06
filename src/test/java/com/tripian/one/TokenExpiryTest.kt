@@ -23,9 +23,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * Pins the [TokenManager] expiry fix: a token whose login time was recorded
- * long ago is treated as expired on a cold start, and reading the restored
- * token must not rewrite the persisted login time.
+ * Covers [TokenManager] expiry: a restored token whose login time lies further back than its
+ * lifetime is treated as expired, and reading the restored token keeps the persisted login time.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class TokenExpiryTest {
@@ -38,6 +37,7 @@ class TokenExpiryTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
+        SharedMockServer.resetQueuedResponses()
 
         fakePrefs = FakeSharedPreferences()
         val fakeContext = FakeContext(fakePrefs)
@@ -63,6 +63,7 @@ class TokenExpiryTest {
     fun tearDown() {
         Dispatchers.resetMain()
         TokenManagerTestSupport.reset()
+        SharedMockServer.drainRecordedRequests()
     }
 
     private fun storeColdStartToken(expiresIn: Int, loginTimeMillisAgo: Long) {

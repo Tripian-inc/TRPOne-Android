@@ -21,4 +21,14 @@ object TokenManagerTestSupport {
         field("token").set(TokenManager, null)
         field("loginTime").set(TokenManager, 0L)
     }
+
+    fun rawLoginTime(): Long = field("loginTime").get(TokenManager) as Long
+
+    fun consecutiveRefreshFailures(): Int = field("consecutiveRefreshFailures").get(TokenManager) as Int
+
+    fun lastRefreshFailureTime(): Long = field("lastRefreshFailureTime").get(TokenManager) as Long
+
+    fun setLastRefreshFailureTime(value: Long) {
+        field("lastRefreshFailureTime").set(TokenManager, value)
+    }
 }

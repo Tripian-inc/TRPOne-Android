@@ -26,8 +26,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * Pins the behaviour of [TRPRest.getConfigList]: it must check the stored
- * token before calling GET misc/config-list, refreshing it first when expired.
+ * Covers [TRPRest.getConfigList]: it checks the stored token before calling
+ * GET misc/config-list and refreshes it first when it has expired.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConfigListTokenTest {
@@ -40,6 +40,7 @@ class ConfigListTokenTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
+        SharedMockServer.resetQueuedResponses()
         requestCountBefore = server.requestCount
 
         val fakeContext = FakeContext(FakeSharedPreferences())
@@ -65,6 +66,7 @@ class ConfigListTokenTest {
     fun tearDown() {
         Dispatchers.resetMain()
         TokenManagerTestSupport.reset()
+        SharedMockServer.drainRecordedRequests()
     }
 
     private fun freshToken() = Token().apply {
@@ -130,9 +132,14 @@ class ConfigListTokenTest {
                 idToken = "stale"
                 tokenType = "Bearer"
                 refreshToken = "refresh-stale"
-                expiresIn = 0
+                expiresIn = 3600
             }
         )
+        PreferencesOne.setLong(
+            PreferencesOne.Keys.USER_LOGIN_TIME,
+            System.currentTimeMillis() - TimeUnit.HOURS.toMillis(2)
+        )
+        TokenManagerTestSupport.forgetCachedFields()
 
         server.enqueue(MockResponse().setResponseCode(200).setBody(refreshTokenBody("fresh-after-refresh")))
         server.enqueue(MockResponse().setResponseCode(200).setBody(configListBody()))
