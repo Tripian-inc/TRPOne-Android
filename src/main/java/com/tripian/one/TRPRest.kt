@@ -86,8 +86,17 @@ import com.tripian.one.api.users.model.UserResponse
 import com.tripian.one.network.TConfig
 import okhttp3.ResponseBody
 
-class TRPRest(appContext: Context, url: String, key: String, device: Device) :
-    TRPRestBase() {
+/**
+ * @param sdkVersion version of the SDK built on TRPOne, appended to the User-Agent as `SDK/<version>`;
+ * null or blank leaves the User-Agent unchanged.
+ */
+class TRPRest @JvmOverloads constructor(
+    appContext: Context,
+    url: String,
+    key: String,
+    device: Device,
+    sdkVersion: String? = null,
+) : TRPRestBase() {
 
     /**
      * Configs
@@ -97,6 +106,7 @@ class TRPRest(appContext: Context, url: String, key: String, device: Device) :
         TConfig.url = url
         TConfig.key = key
         TConfig.device = device
+        TConfig.sdkVersion = sdkVersion
     }
 
     fun setPushToken(token: String?) {

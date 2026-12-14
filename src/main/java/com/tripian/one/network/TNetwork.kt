@@ -18,8 +18,7 @@ import java.util.concurrent.TimeUnit
 object TNetwork {
 
     /**
-     * Mirrors the iOS SDK's User-Agent string:
-     *   TRPCoreKit (<bundleId>/<version>; Build/<build>; <os>/<osVersion>; <device>)
+     * User-Agent built by [TUserAgent] from the app, device and [TConfig.sdkVersion].
      * Resolved once via lazy; TConfig.appContext must be initialized before any
      * request fires, which TRPRest.Builder guarantees during SDK setup.
      */
@@ -42,7 +41,14 @@ object TNetwork {
         }
         val osVersion = Build.VERSION.RELEASE ?: "0"
         val deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
-        "TRPCoreKit-Android ($pkg/$appVersion; Build/$buildNumber; Android/$osVersion; $deviceModel)"
+        TUserAgent.format(
+            packageName = pkg,
+            appVersion = appVersion,
+            buildNumber = buildNumber,
+            osVersion = osVersion,
+            deviceModel = deviceModel,
+            sdkVersion = TConfig.sdkVersion,
+        )
     }
 
 //    private fun provideCertificate(): CertificatePinner {
