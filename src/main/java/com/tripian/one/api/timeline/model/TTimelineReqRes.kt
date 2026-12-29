@@ -81,6 +81,7 @@ class TimelineSegmentSettings : Serializable {
     var accommodation: Accommodation? = null
     var destinationAccommodation: Accommodation? = null
     var currency: String? = null
+    var anchors: List<TimelineSegmentAnchor>? = null
 
     // Response fields (when reading from API)
     var smartRecommendation: Boolean? = null
@@ -145,6 +146,17 @@ class TimelineSegmentSettings : Serializable {
             }
         }
     }
+}
+
+/**
+ * Timeline Segment Anchor - Fixed activity that a smart recommendation segment is planned around
+ */
+class TimelineSegmentAnchor : Serializable {
+    var activityId: String? = null
+    var title: String? = null
+    var startDatetime: String? = null
+    var endDatetime: String? = null
+    var coordinate: Coordinate? = null
 }
 
 /**
