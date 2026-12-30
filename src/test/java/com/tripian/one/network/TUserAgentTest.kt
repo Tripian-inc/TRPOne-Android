@@ -88,4 +88,17 @@ class TUserAgentTest {
         val result = TUserAgent.format("com.example.app", "6.0.3-beta", "162", "14", "Google Pixel 8", "x")
         assertEquals("TRPCoreKit-Android (com.example.app/6.0.3-beta; Build/162; Android/14; Google Pixel 8; SDK/x)", result)
     }
+
+    @Test
+    fun charactersInvalidInAHeaderAreReplacedInAppAndDeviceFields() {
+        val result = TUserAgent.format("com.example.app", "6.0.3-sürüm", "162", "14\n", "小米 Redmi", null)
+        assertEquals("TRPCoreKit-Android (com.example.app/6.0.3-s_r_m; Build/162; Android/14_; __ Redmi)", result)
+    }
+
+    @Test
+    fun everyCharacterValidInAHeaderIsKeptInAppAndDeviceFields() {
+        val printable = "\t" + (' '..'~').joinToString("")
+        val result = TUserAgent.format("com.example.app", printable, "162", "14", printable, null)
+        assertEquals("TRPCoreKit-Android (com.example.app/$printable; Build/162; Android/14; $printable)", result)
+    }
 }
