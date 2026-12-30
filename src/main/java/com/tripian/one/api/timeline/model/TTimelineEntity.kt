@@ -64,6 +64,7 @@ class TimelineSegment : Serializable {
     // New fields from iOS update
     var smartRecommendation: Boolean? = null
     var activityFreeText: String? = null
+    var activityCategories: List<String>? = null
     var activityIds: List<String>? = null
     var excludedActivityIds: List<String>? = null
     var segmentType: String? = null  // "itinerary", "booked_activity", "generated"

@@ -82,6 +82,7 @@ class TimelineSegmentSettings : Serializable {
     var destinationAccommodation: Accommodation? = null
     var currency: String? = null
     var anchors: List<TimelineSegmentAnchor>? = null
+    var activityCategories: List<String>? = null
 
     // Response fields (when reading from API)
     var smartRecommendation: Boolean? = null
