@@ -105,8 +105,10 @@ class FakeSharedPreferences : SharedPreferences {
 
 /**
  * Supplies [FakeSharedPreferences] so code under test never touches a real
- * Android SharedPreferences file.
+ * Android SharedPreferences file, and a package name, which a real Context always has.
  */
 class FakeContext(private val sharedPreferences: SharedPreferences) : ContextWrapper(null) {
+    override fun getPackageName(): String = "com.tripian.test"
+
     override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = sharedPreferences
 }
