@@ -1,6 +1,5 @@
 package com.tripian.one
 
-import android.text.TextUtils
 import com.google.gson.Gson
 import com.tripian.one.api.users.TUsers
 import com.tripian.one.api.users.model.RefreshTokenResponse
@@ -10,7 +9,6 @@ import com.tripian.one.api.users.model.LightLoginRequest
 import com.tripian.one.network.TConfig
 import com.tripian.one.util.TLogger
 import com.tripian.one.util.exception.TokenFailException
-import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -33,6 +31,8 @@ object TokenManager {
     // Max ardışık hata sayısı
     private const val MAX_CONSECUTIVE_FAILURES = 2
 
+    private const val EXPIRY_MARGIN_SECONDS = 40
+
     // Concurrent request senkronizasyonu için Mutex
     private val refreshMutex = Mutex()
 
@@ -50,11 +50,7 @@ object TokenManager {
     var token: Token? = null
         get() {
             if (field == null) {
-                val infoJson = PreferencesOne.getString(PreferencesOne.Keys.USER_LOGIN)
-
-                if (!TextUtils.isEmpty(infoJson)) {
-                    token = gson.fromJson(infoJson, Token::class.java)
-                }
+                field = storedToken()
             }
 
             return field
@@ -63,9 +59,11 @@ object TokenManager {
             field = value
 
             if (value != null) {
+                val receivedAt = System.currentTimeMillis()
                 // Save to device
                 PreferencesOne.setString(PreferencesOne.Keys.USER_LOGIN, gson.toJson(value))
-                PreferencesOne.setLong(PreferencesOne.Keys.USER_LOGIN_TIME, System.currentTimeMillis())
+                PreferencesOne.setLong(PreferencesOne.Keys.USER_LOGIN_TIME, receivedAt)
+                loginTime = receivedAt
 
                 // This pref data used UserBasePresenter class for header
                 value.idToken?.let { PreferencesOne.setString(PreferencesOne.Keys.ACCESS_TOKEN, it) }
@@ -74,15 +72,15 @@ object TokenManager {
             } else {
                 PreferencesOne.deleteKey(PreferencesOne.Keys.USER_LOGIN)
                 PreferencesOne.deleteKey(PreferencesOne.Keys.USER_LOGIN_TIME)
+                loginTime = 0L
             }
         }
 
-    init {
+    /** Restores the persisted session without touching its stored login time. */
+    private fun storedToken(): Token? {
         val infoJson = PreferencesOne.getString(PreferencesOne.Keys.USER_LOGIN)
 
-        if (!infoJson.isNullOrEmpty()) {
-            token = gson.fromJson(infoJson, Token::class.java)
-        }
+        return if (infoJson.isNullOrEmpty()) null else gson.fromJson(infoJson, Token::class.java)
     }
 
     private fun isAccessTokenExpired(): Boolean {
@@ -95,7 +93,8 @@ object TokenManager {
             return true
         }
 
-        val isExpired = abs(token!!.expiresIn!! - ((System.currentTimeMillis() - loginTime) / 1000)) < 40
+        val elapsedSeconds = (System.currentTimeMillis() - loginTime) / 1000
+        val isExpired = elapsedSeconds >= token!!.expiresIn!! - EXPIRY_MARGIN_SECONDS
         TLogger.log("TokenManager.isRefreshTokenExpired isExpired: $isExpired")
         return isExpired
     }
@@ -138,41 +137,62 @@ object TokenManager {
                 }
 
                 val res = refreshToken()
+                val refreshed = res.getOrNull()?.data
 
-                if (res.isSuccess) {
-                    TLogger.log("TokenManager.checkToken refreshToken success")
-                    token = res.getOrNull()?.data
-                    // Başarılı - sayacı sıfırla
-                    consecutiveRefreshFailures = 0
-                    lastRefreshFailureTime = 0L
-                } else {
-                    TLogger.log("TokenManager.checkToken refreshToken fail")
-
-                    // Fatal auth error kontrolu (401/403)
-                    res.exceptionOrNull()?.let { exception ->
-                        if (isFatalAuthError(exception)) {
-                            TLogger.log("TokenManager.checkToken - Fatal auth error (401/403), clearing token")
-                            clear()
-                            throw TokenFailException("Token invalid: ${exception.message}")
-                        }
+                val current = token
+                when {
+                    refreshed == null -> {
+                        TLogger.log("TokenManager.checkToken refreshToken fail")
+                        handleRefreshFailure(res.exceptionOrNull() ?: TokenFailException("RefreshToken returned no token"))
                     }
-
-                    consecutiveRefreshFailures++
-                    lastRefreshFailureTime = System.currentTimeMillis()
-
-                    // 2 ardışık hata - otomatik lightLogin
-                    if (consecutiveRefreshFailures >= MAX_CONSECUTIVE_FAILURES) {
-                        TLogger.log("TokenManager.checkToken - Max failures reached, performing auto lightLogin")
-                        performAutoLightLogin()
-                        return
+                    current == null -> {
+                        TLogger.log("TokenManager.checkToken - Session ended during refresh, discarding refreshed token")
                     }
-
-                    throw res.exceptionOrNull() ?: TokenFailException("RefreshToken fail")
+                    else -> {
+                        TLogger.log("TokenManager.checkToken refreshToken success")
+                        token = refreshed.keepingSessionFieldsOf(current)
+                        consecutiveRefreshFailures = 0
+                        lastRefreshFailureTime = 0L
+                    }
                 }
             }
         }
 
         TLogger.log("TokenManager.checkToken ended")
+    }
+
+    /**
+     * Decides what a failed refresh means for the session: a 401/403 clears it, any other HTTP error
+     * counts toward the automatic light login, and a non-HTTP failure, such as a network error or a
+     * response without a token, is rethrown without touching the session or the failure counter.
+     */
+    private suspend fun handleRefreshFailure(failure: Throwable) {
+        if (isFatalAuthError(failure)) {
+            TLogger.log("TokenManager.checkToken - Fatal auth error (401/403), clearing token")
+            clear()
+            throw TokenFailException("Token invalid: ${failure.message}")
+        }
+
+        if (failure !is HttpException) {
+            throw failure
+        }
+
+        consecutiveRefreshFailures++
+        lastRefreshFailureTime = System.currentTimeMillis()
+
+        if (consecutiveRefreshFailures >= MAX_CONSECUTIVE_FAILURES) {
+            TLogger.log("TokenManager.checkToken - Max failures reached, performing auto lightLogin")
+            performAutoLightLogin()
+            return
+        }
+
+        throw failure
+    }
+
+    /** Fills a refreshed token's refresh token and token type from [previous] when the response omits them. */
+    private fun Token.keepingSessionFieldsOf(previous: Token?): Token = apply {
+        if (refreshToken.isNullOrBlank()) refreshToken = previous?.refreshToken
+        if (tokenType.isNullOrBlank()) tokenType = previous?.tokenType
     }
 
     suspend fun refreshToken(): Result<RefreshTokenResponse> {
@@ -190,6 +210,13 @@ object TokenManager {
         return false
     }
 
+    private fun isClientRejection(exception: Throwable): Boolean =
+        exception is HttpException && exception.code() in 400..499
+
+    /**
+     * Replaces the session with a device guest session. The current session is cleared only when
+     * the backend rejects the light login with an HTTP 4xx; other failures leave it in place.
+     */
     private suspend fun performAutoLightLogin() {
         TLogger.log("TokenManager.performAutoLightLogin started")
 
@@ -214,8 +241,10 @@ object TokenManager {
             TLogger.log("TokenManager.performAutoLightLogin success")
         } catch (e: Exception) {
             TLogger.log("TokenManager.performAutoLightLogin failed: ${e.message}")
-            // LightLogin da başarısız olursa, token'ı temizle
-            clear()
+            consecutiveRefreshFailures = 0
+            if (isClientRejection(e)) {
+                clear()
+            }
             throw TokenFailException("Auto lightLogin failed: ${e.message}")
         }
     }

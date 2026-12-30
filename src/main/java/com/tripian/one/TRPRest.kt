@@ -795,11 +795,15 @@ class TRPRest(appContext: Context, url: String, key: String, device: Device) :
         }
     }
 
+    /**
+     * Fetches the config list. The request carries the session bearer when a session exists
+     * and refreshes it first when it has expired; without a session it is sent with the API key only.
+     */
     fun getConfigList(
         success: ((ConfigListResponse) -> Unit)? = null,
         error: ((Throwable?) -> Unit)? = null
     ) {
-        sendRequest(success, error, checkToken = false) {
+        sendRequest(success, error) {
             misc.getConfigList()
         }
     }
